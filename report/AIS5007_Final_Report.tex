@@ -1,0 +1,416 @@
+\documentclass[11pt,a4paper]{article}
+
+% ------------------------------------------------------------------
+% Packages & Typography
+% ------------------------------------------------------------------
+\usepackage[margin=0.85in,top=0.9in,bottom=0.9in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[colorlinks=true,linkcolor=navy,citecolor=navy,urlcolor=navy]{hyperref}
+
+\definecolor{navy}{RGB}{24,78,119}
+\definecolor{slate}{RGB}{74,85,104}
+\definecolor{softbg}{RGB}{247,250,252}
+
+\captionsetup{
+    font=small,
+    labelfont={bf,color=navy},
+    skip=6pt
+}
+
+% Header / Footer
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{slate}\textsc{AIS 5007 Final Project (Problem 3)}}
+\fancyhead[R]{\small\color{slate}\textsc{Quantum Machine Learning on BreastMNIST}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% Tighter list spacing
+\setlist[itemize]{leftmargin=1.4em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=3pt,topsep=3pt}
+
+% Graphics path (vector PDFs exported from the notebook)
+\graphicspath{{../figures/}}
+
+% ------------------------------------------------------------------
+% Editable Author Metadata (fill in group members before submission)
+% ------------------------------------------------------------------
+\newcommand{\ProjectAuthors}{Group Members: [Name 1 (Student ID)], [Name 2 (Student ID)], [Name 3 (Student ID)]}
+
+\title{
+    \vspace{-1.2em}
+    {\small\color{navy}\textsc{AIS 5007: Principles of Quantum Mechanics and Quantum Computation --- Final Project (Problem 3)}}\\[0.45em]
+    \textbf{\Large Four-Qubit Variational Quantum Classifiers for Imbalanced Medical Image Classification on BreastMNIST}
+}
+\author{\normalsize \ProjectAuthors}
+\date{\normalsize December 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+% ------------------------------------------------------------------
+% Abstract
+% ------------------------------------------------------------------
+\begin{abstract}
+\noindent
+We investigate hybrid quantum--classical \emph{Variational Quantum Classifiers} (VQCs) for binary medical image classification using the \textbf{BreastMNIST} breast ultrasound benchmark from MedMNIST~v2 ($28 \times 28$ grayscale images, 784 pixels; official labels \texttt{0}: malignant, \texttt{1}: normal/benign). Following a strictly leakage-free pipeline, we construct a reproducible, non-duplicated balanced training subset of 294 images (all 147 malignant and 147 normal/benign training examples, $\text{seed}=42$), fit four-component Principal Component Analysis (PCA) and $[0,\pi]$ angle scaling exclusively on this training subset, and evaluate all models on the complete official test split of 156 imbalanced images (42 malignant, 114 normal/benign; 26.9\% malignant) at a fixed decision threshold of $0.5$. We implement 1-layer (4 parameters) and 2-layer (8 parameters) four-qubit VQCs in PennyLane using $R_Y$ angle encoding, trainable single-qubit $R_Y$ rotations, ring CNOT entanglement, and Pauli-$Z$ expectation measurement $\langle Z_3\rangle$ on qubit~3, verifying single-feature responsiveness across all four inputs. On the official test split ($\text{seed}=42$), a majority-class baseline defined from official full training frequencies achieves the highest raw accuracy (73.08\%) while missing all 42 malignant tumors (0.00\% sensitivity, 50.00\% balanced accuracy). Deepening the VQC from 1 layer to 2 layers reduces training binary cross-entropy loss from $0.6600$ to $0.5932$ and raises test balanced accuracy from 57.21\% to 66.79\% (malignant sensitivity 54.76\% to 64.29\%), with consistent balanced-accuracy gains across three preset parameter initializations ($62.93 \pm 4.06\%$ to $67.61 \pm 1.24\%$). We explain this depth gain analytically through the commuting-$R_Y$ parity bottleneck of the 1-layer circuit. Nevertheless, classical Logistic Regression trained on the identical four PCA features achieves 70.18\% balanced accuracy and 66.67\% malignant sensitivity (28/42 vs.\ 27/42 malignant cases detected), underscoring why these small-scale noiseless simulations demonstrate neither quantum advantage nor clinical utility.
+\end{abstract}
+
+% ==================================================================
+% Section 1: Introduction & Dataset Selection
+% ==================================================================
+\section{Introduction}
+
+Variational Quantum Classifiers (VQCs) represent a central paradigm of near-term quantum machine learning (QML), pairing parameterized quantum circuits (PQCs) with classical gradient-based optimization~\cite{schuld2021,cerezo2021}. Evaluating VQCs on lightweight biomedical benchmarks provides a controlled testbed to examine feature compression, circuit expressivity, optimization behavior, and class-imbalance pitfalls under realistic resource constraints.
+
+As permitted by the Problem~3 guidelines, we replace PneumoniaMNIST with \textbf{BreastMNIST} from the MedMNIST~v2 benchmark~\cite{yang2023,aldhabyani2020}. BreastMNIST is the only other native $28\times 28$ single-channel grayscale binary-class dataset in MedMNIST~2D, making it an exact structural match for the 784-to-4 PCA compression setting. Moreover, BreastMNIST exhibits natural clinical class imbalance in which malignant lesions constitute the minority class ($\approx 26.9\%$), creating a sharp pedagogical demonstration of why raw classification accuracy fails when false negatives carry severe medical consequences. All code and reproducible outputs are provided in the accompanying Jupyter Notebook (\texttt{notebooks/breastmnist\_vqc\_experiment.ipynb}).
+
+% ==================================================================
+% Section 2: Part A — Theoretical Foundations
+% ==================================================================
+\section{Theoretical Foundations (Part A)}
+
+\subsection{Image Preprocessing, PCA Compression, and Angle Encoding (Part A(a))}
+
+A grayscale medical image $I \in \{0, 1, \dots, 255\}^{28\times 28}$ is first converted into a classical feature vector by \emph{flattening} its two-dimensional pixel grid into $\mathbf{v} \in \mathbb{R}^{784}$ and \emph{normalizing} intensities to $\tilde{\mathbf{v}} = \mathbf{v}/255 \in [0, 1]^{784}$. Because current simulators and near-term hardware limit circuit width to a small number of qubits (here $n = 4$), encoding all 784 pixel intensities directly via one qubit per feature is infeasible. We therefore apply Principal Component Analysis (PCA), fitted \emph{strictly} on the training set, to project centered pixel vectors onto the top $k = 4$ orthogonal directions of maximal variance:
+\begin{equation}
+\mathbf{z} = W_{\text{PCA}}^{\top}(\tilde{\mathbf{v}} - \boldsymbol{\mu}_{\text{train}}) \in \mathbb{R}^{4},
+\end{equation}
+where $W_{\text{PCA}} \in \mathbb{R}^{784 \times 4}$ contains the leading four eigenvectors of the training covariance matrix. Each component $z_i$ is then affinely rescaled via a training-fitted Min--Max transformation into a rotation angle $\theta_i \in [0, \pi]$ (with unseen test projections clipped to $[0, \pi]$ to prevent wrap-around ambiguity from the $2\pi$-periodicity of Bloch-sphere rotations).
+
+In \emph{angle encoding}, the four angles $\boldsymbol{\theta} = (\theta_0, \theta_1, \theta_2, \theta_3)$ are embedded into a four-qubit product state initialized in $|0\rangle^{\otimes 4}$ by applying a single-qubit $Y$-rotation $R_Y(\theta_i) = \exp(-i \frac{\theta_i}{2}\sigma_y)$ to qubit $i$:
+\begin{equation}
+|\psi_{\text{in}}(\boldsymbol{\theta})\rangle = \bigotimes_{i=0}^{3} R_Y(\theta_i)|0\rangle = \bigotimes_{i=0}^{3} \left(\cos\frac{\theta_i}{2}\,|0\rangle + \sin\frac{\theta_i}{2}\,|1\rangle\right).
+\end{equation}
+Restricting $\theta_i \in [0, \pi]$ maps feature values monotonically between $|0\rangle$ ($\langle Z_i\rangle = +1$) and $|1\rangle$ ($\langle Z_i\rangle = -1$).
+
+\paragraph{Information Lost in Reducing 784 Pixels to 4 Features.}
+Compressing a 784-pixel ultrasound image into four global linear projections discards substantial visual information: (i)~\emph{spatial locality}, since flattening destroys two-dimensional pixel adjacency; (ii)~\emph{high-frequency morphological detail}, including irregular or spiculated lesion margins, subtle internal echogenicity, micro-calcifications, and posterior acoustic shadowing that radiologists rely on to distinguish malignant masses from benign cysts or normal tissue; and (iii)~\emph{nonlinear pixel interactions}, because PCA only captures second-order linear covariance. Crucially, because PCA is unsupervised, maximizing global pixel variance does not guarantee preservation of malignancy-discriminative features---variance ratio alone cannot quantify how much diagnostically relevant signal is lost versus how much discarded energy corresponds to ultrasound speckle noise.
+
+\subsection{From Quantum Expectation Values to Binary Predictions (Part A(b))}
+
+After angle encoding, a parameterized unitary $U(\boldsymbol{\phi})$ composed of trainable single-qubit rotations and two-qubit entangling gates transforms the encoded state into $|\psi(\boldsymbol{\theta}, \boldsymbol{\phi})\rangle = U(\boldsymbol{\phi})|\psi_{\text{in}}(\boldsymbol{\theta})\rangle$. Measuring the Pauli-$Z$ observable on a designated readout qubit $q$ yields a continuous real expectation value bounded in $[-1, 1]$:
+\begin{equation}
+z(\mathbf{x}; \boldsymbol{\phi}) = \langle \psi(\boldsymbol{\theta}, \boldsymbol{\phi}) | Z_q | \psi(\boldsymbol{\theta}, \boldsymbol{\phi}) \rangle \in [-1, 1].
+\end{equation}
+To produce a valid binary class probability, $z(\mathbf{x}; \boldsymbol{\phi})$ is affinely mapped to $[0, 1]$:
+\begin{equation}
+p(y = 1 \mid \mathbf{x}; \boldsymbol{\phi}) = \frac{1 - z(\mathbf{x}; \boldsymbol{\phi})}{2} \in [0, 1],
+\label{eq:prob_rule}
+\end{equation}
+which equals the Born probability of measuring computational basis state $|1\rangle$ on qubit $q$. A fixed threshold $\tau = 0.5$ converts this probability into a hard prediction $\hat{y} = \mathbb{I}[p(y=1\mid \mathbf{x}; \boldsymbol{\phi}) \ge 0.5]$ (equivalently $\hat{y} = 1$ when $z \le 0$ and $\hat{y} = 0$ when $z > 0$).
+
+\paragraph{Respective Roles of Quantum Parameters and the Classical Optimizer.}
+The \emph{quantum circuit parameters} $\boldsymbol{\phi}$ act analogously to neural-network weights: they rotate quantum states within the $2^4 = 16$-dimensional Hilbert space so that the entangled state amplitudes align the two classes with opposite hemispheres of the readout qubit's Bloch sphere (positive vs.\ negative $\langle Z_q\rangle$). The \emph{classical optimizer} (here Adam~\cite{kingma2015}) operates outside the quantum circuit in a feedback loop: it evaluates a scalar empirical loss (Binary Cross-Entropy) over the training batch, computes parameter gradients $\nabla_{\boldsymbol{\phi}} \mathcal{L}$ (via exact automatic differentiation in simulation, or the parameter-shift rule on hardware), and iteratively updates $\boldsymbol{\phi} \leftarrow \boldsymbol{\phi} - \eta\,\Delta\boldsymbol{\phi}$ to minimize classification error.
+
+\subsection{Class Imbalance, Medical Metrics, and Confusion Matrices (Part A(c))}
+
+When test classes are imbalanced, raw accuracy ($\text{Acc} = \frac{\text{correct}}{\text{total}}$) can be severely misleading because a trivial classifier that always predicts the majority class achieves an accuracy equal to the majority prevalence while learning nothing about the minority disease class. In BreastMNIST, normal/benign images represent 73.08\% of the official test set (114/156), so a blind predictor achieves 73.08\% accuracy despite missing every malignant tumor.
+
+To properly evaluate imbalanced medical classifiers under the official BreastMNIST label mapping (\texttt{0} = malignant, \texttt{1} = normal/benign), we report:
+\begin{itemize}
+    \item \textbf{Malignant Sensitivity (Recall for Class \texttt{0})}: The fraction of truly malignant cases correctly flagged as malignant,
+    \begin{equation}
+        \text{Sensitivity}_0 = \frac{N_{0\to 0}}{N_{0\to 0} + N_{0\to 1}},
+    \end{equation}
+    where $N_{i\to j}$ denotes the count of true class-$i$ samples predicted as class~$j$. In cancer screening, missed malignancies ($N_{0\to 1}$) represent clinically dangerous false negatives.
+    \item \textbf{Specificity (Recall for Class \texttt{1})}: The fraction of normal/benign cases correctly identified, $\text{Specificity}_1 = N_{1\to 1} / (N_{1\to 0} + N_{1\to 1})$, capturing avoidance of unnecessary follow-up biopsies ($N_{1\to 0}$).
+    \item \textbf{Balanced Accuracy}: The unweighted arithmetic mean of per-class recalls,
+    \begin{equation}
+        \text{Balanced Accuracy} = \frac{1}{2}\left(\text{Sensitivity}_0 + \text{Specificity}_1\right),
+    \end{equation}
+    which weights both classes equally regardless of prevalence (assigning any single-class constant predictor exactly 50.0\%).
+    \item \textbf{Confusion Matrix}: The full $2\times 2$ contingency table ordered as $[\texttt{0}, \texttt{1}]$ directly exposes the exact integer counts of true detections, missed malignancies ($N_{0\to 1}$), and benign false alarms ($N_{1\to 0}$), revealing error asymmetries that scalar summaries compress away.
+\end{itemize}
+
+% ==================================================================
+% Section 3: Part B(a)-(c) — Experimental Methodology
+% ==================================================================
+\section{Experimental Methodology (Part B(a)--(c))}
+
+\subsection{Dataset Splits, Label Convention, and Leakage-Free Pipeline}
+
+We load \textbf{BreastMNIST} directly via \texttt{medmnist 3.0.2}~\cite{yang2023} and preserve its official binary label encoding without inversion: \texttt{0} = \emph{malignant} and \texttt{1} = \emph{normal/benign}. Table~\ref{tab:splits} summarizes the exact sample counts across all official splits and our constructed balanced training subset, while Figure~\ref{fig:samples} displays representative $28\times 28$ grayscale ultrasound images from both classes alongside the split class distributions.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4.5pt}
+\caption{Official BreastMNIST split counts and the constructed balanced training subset (preserving official MedMNIST labels: \texttt{0} = Malignant, \texttt{1} = Normal/Benign).}
+\label{tab:splits}
+\begin{tabularx}{\textwidth}{lrrrrX}
+\toprule
+\textbf{Split} & \textbf{Total} & \textbf{Class \texttt{0}} & \textbf{Class \texttt{1}} & \textbf{Mal.\ \%} & \textbf{Experimental Role} \\
+\midrule
+Official Train      & 546 & 147 & 399 & 26.92\% & Source pool; defines majority-class rule \\
+Balanced Train Sub. & 294 & 147 & 147 & 50.00\% & Model, PCA \& scaler fitting ($\text{seed}=42$) \\
+Official Val        &  78 &  21 &  57 & 26.92\% & Convergence check only (no fitting) \\
+Official Test       & 156 &  42 & 114 & 26.92\% & Final unified evaluation (all 156 images) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Because the official training set contains exactly 147 malignant images, \textbf{294 images} (all 147 malignant samples plus 147 normal/benign samples drawn without replacement using $\text{seed} = 42$) is the maximum non-duplicated 1:1 balanced training subset. All models are evaluated on \textbf{100\% of the official test split} ($n = 156$: 42 malignant, 114 normal/benign), preserving exact natural imbalance without test-set subsampling.
+
+Each image is flattened to 784 pixels and divided by $255.0$. Both 4-component PCA and the Min--Max scaler mapping to $[0, \pi]$ are fitted \emph{exclusively} on the 294 training images. Applying the training-fitted pipeline to the validation and test splits produces 0/312 clipped entries on validation and only \textbf{2/624 (0.32\%)} out-of-range angle entries on test, which are explicitly clipped to $[0, \pi]$. The top four principal components explain 31.64\%, 15.26\%, 8.32\%, and 6.80\% of training pixel variance respectively, totaling \textbf{62.02\%} cumulative explained variance (37.98\% discarded).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth]{fig1_sample_images.pdf}
+    \caption{Representative BreastMNIST $28\times 28$ grayscale breast ultrasound images from Class~\texttt{0} (Malignant) and Class~\texttt{1} (Normal/Benign), together with class counts across the official splits and the 294-image balanced training subset.}
+    \label{fig:samples}
+\end{figure}
+
+\subsection{Four-Qubit VQC Architecture and Feature-Dependence Verification}
+
+We implement the four-qubit VQCs in PennyLane~0.45.1~\cite{bergholm2018} using the exact noiseless state-vector simulator \texttt{default.qubit} interfaced with PyTorch~2.12.1. Each circuit embeds the four scaled PCA angles via $R_Y(\theta_i)$ on qubits $i \in \{0,1,2,3\}$, followed by $L \in \{1, 2\}$ variational layers consisting of trainable single-qubit $R_Y(\phi_{l,i})$ rotations on all four qubits (4 parameters for 1-layer; 8 parameters for 2-layer) and a ring of CNOT gates:
+\begin{equation}
+\text{CNOT}(0,1) \;\to\; \text{CNOT}(1,2) \;\to\; \text{CNOT}(2,3) \;\to\; \text{CNOT}(3,0).
+\end{equation}
+We measure the Pauli-$Z$ expectation value on \textbf{qubit~3}, $\langle Z_3 \rangle$, and compute $p(y=1\mid \mathbf{x}) = (1 - \langle Z_3 \rangle)/2$ (class~\texttt{1}, normal/benign probability) with decision threshold fixed at $\tau = 0.5$.
+
+\paragraph{Measurement Wire Selection and Perturbation Verification.}
+Choosing qubit~3 as the readout wire is critical for the 1-layer ring topology. Pulling $Z_3$ backwards in the Heisenberg picture through $\text{CNOT}(3,0)$, $\text{CNOT}(2,3)$, $\text{CNOT}(1,2)$, and $\text{CNOT}(0,1)$ transforms $Z_3 \mapsto Z_3 \mapsto Z_2 Z_3 \mapsto Z_1 Z_2 Z_3 \mapsto Z_0 Z_1 Z_2 Z_3$, symmetrically coupling all four input qubits without parity cancellation. (By contrast, measuring qubit~0 immediately after $\text{CNOT}(3,0)$ without a subsequent rotation pulls $Z_0 \mapsto Z_3 Z_0 \mapsto \dots \mapsto (Z_0 Z_1)Z_2 Z_3 Z_0 = I_0 Z_1 Z_2 Z_3$, cancelling feature~0.)
+
+To verify empirically that all four inputs influence $\langle Z_3\rangle$, we perturb each encoding angle of a fixed training sample (\texttt{\#0}) individually by a finite step $\delta = +0.25\text{ rad}$ at initialization ($\text{seed}=42$). All four features yield strictly non-zero absolute expectation shifts $|\Delta\langle Z_3\rangle|$:
+\begin{itemize}
+    \item \textbf{1-Layer VQC} (base $\langle Z_3\rangle = +0.2853$): PC1 $= 0.10210$, PC2 $= 0.10714$, PC3 $= 0.04490$, PC4 $= 0.04109$.
+    \item \textbf{2-Layer VQC} (base $\langle Z_3\rangle = +0.0025$): PC1 $= 0.00386$, PC2 $= 0.00271$, PC3 $= 0.02411$, PC4 $= 0.01563$.
+\end{itemize}
+Figure~\ref{fig:circuits} shows the exact 1-layer and 2-layer quantum circuit diagrams.
+
+\begin{figure}[htbp]
+    \centering
+    \begin{subfigure}[b]{0.80\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{fig3a_vqc_1layer.pdf}
+    \end{subfigure}
+    \par\smallskip
+    \begin{subfigure}[b]{0.96\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{fig3b_vqc_2layer.pdf}
+    \end{subfigure}
+    \caption{Native PennyLane circuit diagrams for the 1-layer (top, 4 trainable parameters) and 2-layer (bottom, 8 trainable parameters) four-qubit VQCs using $R_Y$ angle encoding, trainable $R_Y$ gates, ring CNOT entanglement, and Pauli-$Z$ measurement on qubit~3.}
+    \label{fig:circuits}
+\end{figure}
+
+\subsection{Training Protocol and Classical Baselines}
+
+Table~\ref{tab:hyperparams} lists the full training specification. Trainable angles are initialized uniformly in $[-\pi/2, \pi/2]$ and optimized via full-batch Adam ($\text{lr}=0.05$, 50 epochs) minimizing Binary Cross-Entropy loss with probabilities clipped to $[10^{-7}, 1-10^{-7}]$ for numerical stability. Training convergence was verified solely against training loss and the official validation split ($n=78$); test labels were never accessed during training, gradient updates, hyperparameter selection, or threshold choice. Seed~42 serves as the primary reported run, while two additional preset seeds ($\{123, 2026\}$) are evaluated post-training on the identical official test split to quantify \emph{parameter-initialization sensitivity} under fixed data splits.
+
+For controlled comparison on the identical 294 training samples and 156 test samples, we evaluate two classical baselines:
+\begin{enumerate}
+    \item \textbf{Logistic Regression} (\texttt{scikit-learn 1.7.2}~\cite{pedregosa2011}, default L2 regularization, \texttt{max\_iter=1000}, threshold $0.5$) trained on the exact same four $[0,\pi]$-scaled PCA features.
+    \item \textbf{Majority-Class Predictor} defined from the class frequencies of the \emph{official full training split} (399 class~\texttt{1} vs.\ 147 class~\texttt{0}) rather than the 1:1 balanced subset (which would tie), thereby predicting class~\texttt{1} (normal/benign) for all test images.
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\caption{Summary of experimental configuration and hyperparameters (Python 3.13.9, PennyLane 0.45.1, PyTorch 2.12.1, scikit-learn 1.7.2, MedMNIST 3.0.2).}
+\label{tab:hyperparams}
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+\textbf{Component} & \textbf{Specification} \\
+\midrule
+Simulator \& Qubits & PennyLane \texttt{default.qubit} (exact state-vector), $n=4$ qubits \\
+Feature Pipeline & Flatten ($784$) $\to$ $/255$ $\to$ PCA($4$) $\to$ MinMax $[0,\pi]$ (fit on 294 train only; test clipped) \\
+VQC Ansatz & $R_Y$ encoding $\to L\in\{1,2\}\times[\text{trainable }R_Y + \text{Ring CNOT}] \to \langle Z_3\rangle$ \\
+Probability \& Threshold & $p(y=1\mid x) = (1-\langle Z_3\rangle)/2$, fixed decision threshold $\tau = 0.50$ \\
+Loss \& Optimizer & Full-batch Binary Cross-Entropy (prob.\ clip $[10^{-7}, 1-10^{-7}]$), Adam ($\text{lr}=0.05$, 50 epochs) \\
+Random Seeds & Primary $\text{seed} = 42$; initialization stability seeds $\{42, 123, 2026\}$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================================================================
+% Section 4: Part B(d) — Experimental Results
+% ==================================================================
+\section{Experimental Results}
+
+\subsection{Training Dynamics}
+
+Figure~\ref{fig:loss} plots the Binary Cross-Entropy training loss and balanced-subset training accuracy across all 50 epochs for both circuit depths (solid lines: primary $\text{seed}=42$; dashed lines and shaded bands: 3-seed mean $\pm$ std). For $\text{seed}=42$, the 1-layer VQC decreases from an initial loss of $0.8938$ to a plateau at $0.6600$ (training accuracy $\approx 60.2\%$), whereas the 2-layer VQC converges rapidly from $0.7079$ down to $0.5932$ (training accuracy $\approx 68.7\%$) with a consistently lower loss band across all three seeds. On the official validation split ($n=78$, $\text{seed}=42$), this translates into a balanced-accuracy jump from 48.25\% (1-layer) to 66.67\% (2-layer), closely matching validation Logistic Regression (65.16\%).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth]{fig4_training_loss.pdf}
+    \caption{Training Binary Cross-Entropy loss (left) and training accuracy on the 294 balanced samples (right) over 50 Adam epochs for 1-layer and 2-layer VQCs. Solid curves show primary $\text{seed}=42$; dashed curves and shaded envelopes show mean $\pm$ 1 std across preset seeds $\{42, 123, 2026\}$.}
+    \label{fig:loss}
+\end{figure}
+
+\subsection{Official Test-Set Comparison and Initialization Stability}
+
+Table~\ref{tab:test_primary} and Figure~\ref{fig:comparison} summarize performance across all four models on the complete official BreastMNIST test split ($n=156$: 42 malignant, 114 normal/benign) for primary $\text{seed}=42$, while Figure~\ref{fig:cm} presents the corresponding $[0,1]$-ordered confusion matrices. Table~\ref{tab:multiseed} reports the full per-seed and mean $\pm$ std initialization stability results across seeds $\{42, 123, 2026\}$.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Unified evaluation on the complete official BreastMNIST test split ($n=156$: 42 Malignant [\texttt{0}], 114 Normal/Benign [\texttt{1}]; primary $\text{seed}=42$, fixed threshold $\tau=0.50$). With 42 malignant test cases, 1 case corresponds to $\approx 2.38$ percentage points of sensitivity.}
+\label{tab:test_primary}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Model} & \textbf{Test Acc.} & \textbf{Bal.\ Acc.} & \textbf{Mal.\ Sens.\ (\texttt{0})} & \textbf{Spec.\ (\texttt{1})} & \textbf{Missed /42} & \textbf{FP /114} \\
+\midrule
+Majority-Class (pred.\ \texttt{1}) & \textbf{73.08\%} & 50.00\% & 0.00\% & 100.00\% & 42 &  0 \\
+Logistic Regression (4 PCs)       & 71.79\% & \textbf{70.18\%} & \textbf{66.67\%} & 73.68\% & 14 & 30 \\
+1-Layer VQC (4 params)            & 58.33\% & 57.21\% & 54.76\% & 59.65\% & 19 & 46 \\
+2-Layer VQC (8 params)            & 67.95\% & 66.79\% & 64.29\% & 69.30\% & 15 & 35 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Parameter-initialization stability of 1-layer and 2-layer VQCs on the official test split ($n=156$) across three preset seeds $\{42, 123, 2026\}$ holding the 294-image training and 156-image test splits fixed.}
+\label{tab:multiseed}
+\begin{tabular}{llrrrr}
+\toprule
+\textbf{Model} & \textbf{Seed} & \textbf{Test Acc.} & \textbf{Bal.\ Acc.} & \textbf{Mal.\ Sens.\ (\texttt{0})} & \textbf{Spec.\ (\texttt{1})} \\
+\midrule
+\multirow{4}{*}{1-Layer VQC (4 params)}
+  & 42 (primary) & 58.33\% & 57.21\% & 54.76\% & 59.65\% \\
+  & 123          & 69.23\% & 65.41\% & 57.14\% & 73.68\% \\
+  & 2026         & 69.23\% & 66.17\% & 59.52\% & 72.81\% \\
+  & \textbf{Mean $\pm$ Std} & \textbf{65.60 $\pm$ 5.14\%} & \textbf{62.93 $\pm$ 4.06\%} & \textbf{57.14 $\pm$ 1.94\%} & \textbf{68.71 $\pm$ 6.42\%} \\
+\midrule
+\multirow{4}{*}{2-Layer VQC (8 params)}
+  & 42 (primary) & 67.95\% & 66.79\% & 64.29\% & 69.30\% \\
+  & 123          & 67.31\% & 69.36\% & 73.81\% & 64.91\% \\
+  & 2026         & 66.67\% & 66.67\% & 66.67\% & 66.67\% \\
+  & \textbf{Mean $\pm$ Std} & \textbf{67.31 $\pm$ 0.52\%} & \textbf{67.61 $\pm$ 1.24\%} & \textbf{68.25 $\pm$ 4.05\%} & \textbf{66.96 $\pm$ 1.80\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.88\textwidth]{fig5_model_comparison.pdf}
+    \caption{Comparison of Test Accuracy, Balanced Accuracy, and Malignant Sensitivity (Class~\texttt{0} recall) across all four models on the official BreastMNIST test split ($n=156$, primary $\text{seed}=42$).}
+    \label{fig:comparison}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{fig6_confusion_matrices.pdf}
+    \caption{Confusion matrices on the official BreastMNIST test split ($n=156$), strictly ordered as $[\texttt{0}\text{ (Malignant)}, \texttt{1}\text{ (Normal/Benign)}]$ with row-normalized percentages in parentheses.}
+    \label{fig:cm}
+\end{figure}
+
+% ==================================================================
+% Section 5: Discussion & Critical Interpretation (Part B(d)(i)-(iv))
+% ==================================================================
+\section{Discussion and Critical Interpretation (Part B(d))}
+
+\subsection{(i) Effect of Compressing Ultrasound Images to Four PCA Features}
+
+Figure~\ref{fig:pca} visualizes both the cumulative explained variance curve (up to 50 components) and side-by-side reconstructions of test ultrasound images from their four principal components. While four components retain 62.02\% of global pixel variance (and $\sim 30$ components are required to reach 90\%), the 4-PC reconstructions preserve only coarse low-frequency brightness gradients while erasing fine lesion boundaries, irregular margins, and localized echo patterns. This severe bottleneck imposes a shared ceiling on both classical and quantum models operating on the four-dimensional representation: Logistic Regression itself reaches only 70.18\% balanced accuracy. At the same time, explained pixel variance is an unsupervised criterion and cannot by itself quantify how much malignancy-specific information was lost relative to ultrasound speckle noise; nevertheless, visual inspection clearly confirms that subtle diagnostic morphology is smoothed away.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth]{fig2_pca_analysis.pdf}
+    \caption{Left: cumulative explained pixel variance on the 294-image balanced training subset (4 PCs retain 62.02\%, discarding 37.98\%). Right: original $28\times 28$ test ultrasound images versus their 4-PC reconstructions for Malignant~(\texttt{0}) and Normal/Benign~(\texttt{1}) examples.}
+    \label{fig:pca}
+\end{figure}
+
+\subsection{(ii) Effect of Increasing Circuit Depth (1-Layer vs.\ 2-Layer VQC)}
+
+Increasing circuit depth from one layer (4 parameters) to two layers (8 parameters) produces a clear improvement in optimization and balanced classification: training BCE loss drops from $0.6600$ to $0.5932$, and balanced accuracy improves across \emph{all three} preset seeds (mean rising from $62.93 \pm 4.06\%$ to $67.61 \pm 1.24\%$, while parameter-initialization variance drops by more than threefold).
+
+\paragraph{Quantum-Algebraic Explanation.}
+This gap is not merely a matter of doubling parameter count. In the 1-layer circuit, the encoding gates $R_Y(\theta_i)$ and trainable gates $R_Y(\phi_{1,i})$ act on the same axis and therefore \emph{commute}, collapsing to a single shifted rotation $R_Y(\theta_i + \phi_{1,i})$ prior to entanglement. Because the ring CNOT pulls $Z_3 \mapsto Z_0 Z_1 Z_2 Z_3$, the 1-layer expectation value obeys the exact closed-form product
+\begin{equation}
+\langle Z_3 \rangle_{L=1} = \prod_{i=0}^{3} \cos(\theta_i + \phi_{1,i}),
+\end{equation}
+which restricts the 1-layer VQC to a multiplicative four-body parity surface that cannot cleanly represent smooth linear trends in PCA space. Adding a second layer applies trainable $R_Y(\phi_{2,i})$ rotations \emph{after} the first CNOT ring, breaking this product factorization and introducing linear and lower-order trigonometric terms that match the structure of the data far more effectively.
+
+\paragraph{Metric-Dependent Depth Behavior.}
+Closer inspection of Table~\ref{tab:multiseed} reveals an important nuance: although 2-layer VQC improves \emph{balanced accuracy} and \emph{malignant sensitivity} on every seed, its raw \emph{test accuracy} on seeds~123 and~2026 (67.31\% and 66.67\%) is slightly lower than that of 1-layer VQC (69.23\% on both seeds). This occurs because on those two seeds the 1-layer model tilts toward predicting the majority normal/benign class (specificity $\approx 73\%$, malignant sensitivity only $57$--$60\%$). Moreover, because all three seeds share the identical 294-image training set and 156-image test set, the reported standard deviations strictly measure parameter-initialization sensitivity rather than data-sampling uncertainty.
+
+\subsection{(iii) What the Confusion Matrices Reveal Beyond Raw Accuracy}
+
+The confusion matrices in Figure~\ref{fig:cm} expose critical behavioral differences hidden by overall accuracy:
+\begin{itemize}
+    \item \textbf{Accuracy Illusion of the Majority-Class Baseline}: Predicting class~\texttt{1} for all 156 test cases wins on raw accuracy (73.08\% vs.\ 71.79\% for Logistic Regression and 67.95\% for 2-Layer VQC), yet its top row $[0, 42]$ immediately reveals total clinical failure---42 of 42 malignant tumors are missed.
+    \item \textbf{Error Reduction with Depth}: On $\text{seed}=42$, deepening from 1-layer to 2-layer VQC reduces missed malignancies by 4 cases ($19 \to 15$ out of 42) and reduces normal/benign false positives by 11 cases ($46 \to 35$ out of 114).
+    \item \textbf{Small-Sample Granularity vs.\ Logistic Regression}: Comparing the confusion matrices of Logistic Regression (28/42 malignant detected, 30/114 false positives) and 2-Layer VQC (27/42 malignant detected, 35/114 false positives) shows that the classical model catches just \emph{one} additional malignant case and produces 5 fewer false alarms. Because each malignant test image accounts for $1/42 \approx 2.38$ percentage points of sensitivity, differences of 2--3 percentage points should be interpreted cautiously within this sample size.
+\end{itemize}
+
+\subsection{(iv) Why These Results Establish Neither Clinical Utility Nor Quantum Advantage}
+
+\paragraph{No Quantum Advantage.}
+These experiments provide no evidence of quantum advantage for three concrete reasons. First, on the exact same four PCA features, a 5-parameter classical Logistic Regression classifier outperforms both VQCs on primary $\text{seed}=42$ (70.18\% vs.\ 66.79\% balanced accuracy) and remains above the 2-layer VQC's 3-seed mean (67.61\%), training in milliseconds on a standard CPU. Second, our circuits use only four qubits ($2^4 = 16$ complex amplitudes) under noiseless state-vector simulation---a regime that is trivially simulable classically and ignores real quantum hardware bottlenecks such as gate decoherence, readout error, finite-shot sampling noise, and data-loading overhead. Third, the severe classical PCA preprocessing already performs most of the heavy feature extraction before the quantum circuit is invoked.
+
+\paragraph{No Clinical Utility.}
+Equally, none of these models is suitable for medical deployment. Even the strongest model in this study misses 14 of 42 malignant cases (33.3\% false-negative rate, with 2-Layer VQC missing 15/42 or 35.7\%) while flagging 30--35 normal/benign scans as suspicious. Furthermore, BreastMNIST downsamples clinical ultrasound scans to $28\times 28$ thumbnails (further compressed here to 4 numbers), lacks patient-level metadata, multi-center external validation, probability calibration, and radiologist-in-the-loop decision-curve evaluation, and evaluates only 156 test images from a single public cohort~\cite{aldhabyani2020,yang2023}.
+
+% ==================================================================
+% Section 6: Conclusion
+% ==================================================================
+\section{Conclusion}
+
+We implemented and evaluated 1-layer and 2-layer four-qubit Variational Quantum Classifiers on the imbalanced BreastMNIST ultrasound dataset under a leakage-free, fully reproducible experimental protocol. Preserving official labels and evaluating on all 156 official test images demonstrated why raw accuracy severely obscures medical risk: a majority-class baseline attained 73.08\% accuracy with 0\% malignant sensitivity. Increasing VQC depth from one to two layers overcame the 1-layer commuting-$R_Y$ parity bottleneck, consistently improving balanced accuracy across three initializations ($62.93 \pm 4.06\% \to 67.61 \pm 1.24\%$) and reducing initialization variance. Nonetheless, classical Logistic Regression achieved superior balanced accuracy (70.18\%) on the same four PCA features, and high false-negative rates ($\approx 33$--$36\%$ missed malignancies) confirm that this study serves as an instructive educational benchmark rather than a demonstration of quantum advantage or clinical applicability.
+
+% ==================================================================
+% References
+% ==================================================================
+\begin{thebibliography}{9}
+
+\bibitem{yang2023}
+J.~Yang, R.~Shi, D.~Wei, Z.~Liu, L.~Zhao, B.~Ke, H.~Pfister, and B.~Ni,
+``MedMNIST v2 -- A large-scale lightweight benchmark for 2D and 3D biomedical image classification,''
+\emph{Scientific Data}, vol.~10, no.~1, p.~41, 2023.
+
+\bibitem{aldhabyani2020}
+W.~Al-Dhabyani, M.~Gomaa, H.~Khaled, and A.~Fahmy,
+``Dataset of breast ultrasound images,''
+\emph{Data in Brief}, vol.~28, p.~104863, 2020.
+
+\bibitem{bergholm2018}
+V.~Bergholm \emph{et~al.},
+``PennyLane: Automatic differentiation of hybrid quantum-classical computations,''
+\emph{arXiv preprint arXiv:1811.04968}, 2018.
+
+\bibitem{schuld2021}
+M.~Schuld and F.~Petruccione,
+\emph{Machine Learning with Quantum Computers}, 2nd~ed.
+Springer, Cham, 2021.
+
+\bibitem{cerezo2021}
+M.~Cerezo, A.~Arrasmith, R.~Babbush, S.~C.~Benjamin, S.~Endo, K.~Fujii, J.~R.~McClean, K.~Mitarai, X.~Yuan, L.~Cincio, and P.~J.~Coles,
+``Variational quantum algorithms,''
+\emph{Nature Reviews Physics}, vol.~3, no.~9, pp.~625--644, 2021.
+
+\bibitem{pedregosa2011}
+F.~Pedregosa \emph{et~al.},
+``Scikit-learn: Machine learning in Python,''
+\emph{Journal of Machine Learning Research}, vol.~12, pp.~2825--2830, 2011.
+
+\bibitem{kingma2015}
+D.~P.~Kingma and J.~Ba,
+``Adam: A method for stochastic optimization,''
+in \emph{Proc.\ International Conference on Learning Representations (ICLR)}, 2015.
+
+\end{thebibliography}
+
+\end{document}

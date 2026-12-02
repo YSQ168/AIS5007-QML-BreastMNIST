@@ -1,0 +1,323 @@
+{
+  "dataset": "BreastMNIST (MedMNIST v2)",
+  "official_label_mapping": {
+    "0": "malignant",
+    "1": "normal, benign"
+  },
+  "versions": {
+    "python": "3.13.9",
+    "numpy": "2.3.5",
+    "scikit-learn": "1.7.2",
+    "pennylane": "0.45.1",
+    "medmnist": "3.0.2",
+    "torch": "2.12.1+cu126",
+    "matplotlib": "3.10.6",
+    "seaborn": "0.13.2"
+  },
+  "official_splits": {
+    "train": {
+      "total": 546,
+      "class_0_malignant": 147,
+      "class_1_normal_benign": 399,
+      "malignant_pct": 26.92
+    },
+    "val": {
+      "total": 78,
+      "class_0_malignant": 21,
+      "class_1_normal_benign": 57,
+      "malignant_pct": 26.92
+    },
+    "test": {
+      "total": 156,
+      "class_0_malignant": 42,
+      "class_1_normal_benign": 114,
+      "malignant_pct": 26.92
+    }
+  },
+  "balanced_train_subset": {
+    "total": 294,
+    "class_0_malignant": 147,
+    "class_1_normal_benign": 147,
+    "seed": 42
+  },
+  "majority_class_rule": {
+    "defined_from": "official full training split (399 class-1 vs 147 class-0)",
+    "predicted_class": 1
+  },
+  "preprocessing": {
+    "n_pca_components": 4,
+    "explained_variance_ratio": [
+      0.316391,
+      0.152561,
+      0.083242,
+      0.06804
+    ],
+    "cumulative_explained_variance": 0.620234,
+    "val_angles_clipped": 0,
+    "test_angles_clipped": 2
+  },
+  "vqc_hyperparameters": {
+    "device": "default.qubit (exact state-vector simulator)",
+    "n_qubits": 4,
+    "encoding": "RY angle encoding in [0, pi]",
+    "trainable_gates": "single-qubit RY per qubit per layer",
+    "entanglement": "Ring CNOT (0->1->2->3->0)",
+    "measurement": "Pauli-Z expectation on qubit 3 (<Z_3>)",
+    "probability_mapping": "p(y=1|x) = (1 - <Z_3>)/2",
+    "decision_threshold": 0.5,
+    "loss": "Binary Cross-Entropy (probabilities clipped to [1e-7, 1-1e-7])",
+    "optimizer": "Adam",
+    "learning_rate": 0.05,
+    "epochs": 50,
+    "primary_seed": 42,
+    "stability_seeds": [
+      42,
+      123,
+      2026
+    ]
+  },
+  "validation_metrics_seed42": {
+    "logistic_regression": {
+      "accuracy": 0.6666666666666666,
+      "balanced_accuracy": 0.6516290726817042,
+      "malignant_sensitivity": 0.6190476190476191,
+      "specificity": 0.6842105263157895,
+      "confusion_matrix_01": [
+        [
+          13,
+          8
+        ],
+        [
+          18,
+          39
+        ]
+      ]
+    },
+    "1_layer_vqc": {
+      "accuracy": 0.5512820512820513,
+      "balanced_accuracy": 0.48245614035087714,
+      "malignant_sensitivity": 0.3333333333333333,
+      "specificity": 0.631578947368421,
+      "confusion_matrix_01": [
+        [
+          7,
+          14
+        ],
+        [
+          21,
+          36
+        ]
+      ]
+    },
+    "2_layer_vqc": {
+      "accuracy": 0.6666666666666666,
+      "balanced_accuracy": 0.6666666666666666,
+      "malignant_sensitivity": 0.6666666666666666,
+      "specificity": 0.6666666666666666,
+      "confusion_matrix_01": [
+        [
+          14,
+          7
+        ],
+        [
+          19,
+          38
+        ]
+      ]
+    }
+  },
+  "test_metrics_primary_seed42": {
+    "Majority-Class": {
+      "accuracy": 0.7307692307692307,
+      "balanced_accuracy": 0.5,
+      "malignant_sensitivity": 0.0,
+      "specificity": 1.0,
+      "confusion_matrix_01": [
+        [
+          0,
+          42
+        ],
+        [
+          0,
+          114
+        ]
+      ]
+    },
+    "Logistic Regression": {
+      "accuracy": 0.717948717948718,
+      "balanced_accuracy": 0.7017543859649122,
+      "malignant_sensitivity": 0.6666666666666666,
+      "specificity": 0.7368421052631579,
+      "confusion_matrix_01": [
+        [
+          28,
+          14
+        ],
+        [
+          30,
+          84
+        ]
+      ]
+    },
+    "1-Layer VQC": {
+      "accuracy": 0.5833333333333334,
+      "balanced_accuracy": 0.5720551378446115,
+      "malignant_sensitivity": 0.5476190476190477,
+      "specificity": 0.5964912280701754,
+      "confusion_matrix_01": [
+        [
+          23,
+          19
+        ],
+        [
+          46,
+          68
+        ]
+      ]
+    },
+    "2-Layer VQC": {
+      "accuracy": 0.6794871794871795,
+      "balanced_accuracy": 0.6679197994987469,
+      "malignant_sensitivity": 0.6428571428571429,
+      "specificity": 0.6929824561403509,
+      "confusion_matrix_01": [
+        [
+          27,
+          15
+        ],
+        [
+          35,
+          79
+        ]
+      ]
+    }
+  },
+  "vqc_3seed_test_stability": {
+    "1_layer_vqc": {
+      "per_seed": {
+        "42": {
+          "accuracy": 0.5833333333333334,
+          "balanced_accuracy": 0.5720551378446115,
+          "malignant_sensitivity": 0.5476190476190477,
+          "specificity": 0.5964912280701754,
+          "confusion_matrix_01": [
+            [
+              23,
+              19
+            ],
+            [
+              46,
+              68
+            ]
+          ]
+        },
+        "123": {
+          "accuracy": 0.6923076923076923,
+          "balanced_accuracy": 0.6541353383458646,
+          "malignant_sensitivity": 0.5714285714285714,
+          "specificity": 0.7368421052631579,
+          "confusion_matrix_01": [
+            [
+              24,
+              18
+            ],
+            [
+              30,
+              84
+            ]
+          ]
+        },
+        "2026": {
+          "accuracy": 0.6923076923076923,
+          "balanced_accuracy": 0.6616541353383458,
+          "malignant_sensitivity": 0.5952380952380952,
+          "specificity": 0.7280701754385965,
+          "confusion_matrix_01": [
+            [
+              25,
+              17
+            ],
+            [
+              31,
+              83
+            ]
+          ]
+        }
+      },
+      "accuracy_mean": 0.655982905982906,
+      "accuracy_std": 0.05137100547081753,
+      "balanced_accuracy_mean": 0.629281537176274,
+      "balanced_accuracy_std": 0.04058142976291587,
+      "malignant_sensitivity_mean": 0.5714285714285715,
+      "malignant_sensitivity_std": 0.019440394783993453,
+      "specificity_mean": 0.6871345029239766,
+      "specificity_std": 0.06419443976637472
+    },
+    "2_layer_vqc": {
+      "per_seed": {
+        "42": {
+          "accuracy": 0.6794871794871795,
+          "balanced_accuracy": 0.6679197994987469,
+          "malignant_sensitivity": 0.6428571428571429,
+          "specificity": 0.6929824561403509,
+          "confusion_matrix_01": [
+            [
+              27,
+              15
+            ],
+            [
+              35,
+              79
+            ]
+          ]
+        },
+        "123": {
+          "accuracy": 0.6730769230769231,
+          "balanced_accuracy": 0.693609022556391,
+          "malignant_sensitivity": 0.7380952380952381,
+          "specificity": 0.6491228070175439,
+          "confusion_matrix_01": [
+            [
+              31,
+              11
+            ],
+            [
+              40,
+              74
+            ]
+          ]
+        },
+        "2026": {
+          "accuracy": 0.6666666666666666,
+          "balanced_accuracy": 0.6666666666666666,
+          "malignant_sensitivity": 0.6666666666666666,
+          "specificity": 0.6666666666666666,
+          "confusion_matrix_01": [
+            [
+              28,
+              14
+            ],
+            [
+              38,
+              76
+            ]
+          ]
+        }
+      },
+      "accuracy_mean": 0.673076923076923,
+      "accuracy_std": 0.005233952441844425,
+      "balanced_accuracy_mean": 0.6760651629072681,
+      "balanced_accuracy_std": 0.012415926439182845,
+      "malignant_sensitivity_mean": 0.6825396825396824,
+      "malignant_sensitivity_std": 0.040468408838037984,
+      "specificity_mean": 0.6695906432748537,
+      "specificity_std": 0.018024602347862517
+    }
+  },
+  "training_loss_summary_seed42": {
+    "1_layer_vqc_initial": 0.893819,
+    "1_layer_vqc_final": 0.659956,
+    "2_layer_vqc_initial": 0.707929,
+    "2_layer_vqc_final": 0.593187
+  }
+}
