@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# MedMNIST / local data caches
+*.npz
+data/
+.medmnist/
+
+# LaTeX build artifacts (keep .tex and final .pdf)
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+*.lof
+*.lot
+*.nav
+*.snm
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
